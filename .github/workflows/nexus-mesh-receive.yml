@@ -1,0 +1,82 @@
+name: NEXUS Mesh Receipt
+
+on:
+  repository_dispatch:
+    types: [nexus_mesh_update]
+
+permissions:
+  contents: read
+
+jobs:
+  receive:
+    name: Validate and record mesh event
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate event envelope and integrity
+        id: validate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const p = context.payload.client_payload || {};
+            const fail = (message) => core.setFailed(message);
+
+            if (p.protocol !== "nexus-mesh/1") return fail("Unsupported mesh protocol.");
+            if (p.source?.repository !== "Azazeleous/CRYPTIC") return fail("Unapproved mesh source.");
+            if (!/^[0-9a-f]{40}$/i.test(p.source?.commit || "")) return fail("Invalid source commit SHA.");
+            if (!Number.isSafeInteger(p.source?.workflow_run_id)) return fail("Invalid source workflow run ID.");
+            if (!Number.isSafeInteger(p.beat)) return fail("Invalid workflow beat.");
+            if (!Number.isFinite(Date.parse(p.observed_at || ""))) return fail("Invalid observed_at timestamp.");
+            if (!/^https:\/\/github\.com\/Azazeleous\/CRYPTIC\/actions\/runs\/[0-9]+$/.test(p.source?.workflow_run_url || "")) return fail("Invalid source workflow URL.");
+
+            const body = {
+              protocol: p.protocol,
+              source: {
+                repository: p.source.repository,
+                commit: p.source.commit,
+                workflow_run_id: p.source.workflow_run_id,
+                workflow_run_url: p.source.workflow_run_url
+              },
+              observed_at: p.observed_at,
+              beat: p.beat
+            };
+            const canonical = JSON.stringify(body);
+            const crypto = require("crypto");
+            const sha256 = crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
+            if (sha256 !== p.integrity?.sha256) return fail("SHA-256 integrity mismatch.");
+
+            let hash = 0x811c9dc5;
+            for (const byte of Buffer.from(canonical, "utf8")) {
+              hash ^= byte;
+              hash = Math.imul(hash, 0x01000193) >>> 0;
+            }
+            const fnv1a32 = hash.toString(16).padStart(8, "0");
+            if (fnv1a32 !== p.integrity?.fnv1a32) return fail("FNV-1a diagnostic fingerprint mismatch.");
+
+            const receipt = {
+              receipt_protocol: "nexus-mesh-receipt/1",
+              receiver: context.repo.owner + "/" + context.repo.repo,
+              received_at: new Date().toISOString(),
+              github_delivery_id: context.payload.sender?.id || null,
+              event: p,
+              validation: {
+                envelope: "valid",
+                sha256: "valid",
+                fnv1a32: "valid-diagnostic-only"
+              },
+              effect: "receipt-only; no source code or repository state changed"
+            };
+            const fs = require("fs");
+            const path = require("path");
+            const out = path.join(process.env.RUNNER_TEMP, "nexus-mesh-receipt.json");
+            fs.writeFileSync(out, JSON.stringify(receipt, null, 2) + "\n", { mode: 0o600 });
+            core.setOutput("receipt_path", out);
+            core.notice("Mesh event validated. This receiver records a receipt only.");
+
+      - name: Publish receipt artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-mesh-receipt-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexus-mesh-receipt.json
+          if-no-files-found: error
+          retention-days: 30
