@@ -22,6 +22,10 @@ jobs:
             const fail = (message) => core.setFailed(message);
 
             if (p.protocol !== "nexus-mesh/1") return fail("Unsupported mesh protocol.");
+            if (p.source?.repository !== "Azazeleous/CRYPTIC") {
+              core.notice("Event is not from CRYPTIC; the dedicated Nexus Core receiver handles it.");
+              return;
+            }
             if (p.source?.repository !== "Azazeleous/CRYPTIC") return fail("Unapproved mesh source.");
             if (!/^[0-9a-f]{40}$/i.test(p.source?.commit || "")) return fail("Invalid source commit SHA.");
             if (!Number.isSafeInteger(p.source?.workflow_run_id)) return fail("Invalid source workflow run ID.");
