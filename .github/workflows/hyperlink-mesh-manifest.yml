@@ -1,0 +1,50 @@
+name: Hyperlink Mesh manifest validation
+
+on:
+  pull_request:
+    paths:
+      - "mesh/hyperlink-mesh-node.v1.json"
+      - "mesh/hyperlink-mesh-node-manifest-v1.schema.json"
+      - ".github/workflows/hyperlink-mesh-manifest.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "mesh/hyperlink-mesh-node.v1.json"
+      - "mesh/hyperlink-mesh-node-manifest-v1.schema.json"
+      - ".github/workflows/hyperlink-mesh-manifest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install JSON Schema validator
+        run: python -m pip install "jsonschema>=4.23,<5"
+      - name: Validate manifest against pinned local schema
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator, FormatChecker
+
+          schema = json.loads(Path("mesh/hyperlink-mesh-node-manifest-v1.schema.json").read_text(encoding="utf-8"))
+          manifest = json.loads(Path("mesh/hyperlink-mesh-node.v1.json").read_text(encoding="utf-8"))
+          Draft202012Validator.check_schema(schema)
+          errors = sorted(
+              Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(manifest),
+              key=lambda error: list(error.path),
+          )
+          if errors:
+              for error in errors:
+                  print(f"{'.'.join(map(str, error.path)) or '<root>'}: {error.message}")
+              raise SystemExit(1)
+          print("HNM node manifest validated successfully.")
+          PY
