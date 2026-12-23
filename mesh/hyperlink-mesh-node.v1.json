@@ -1,5 +1,4 @@
 {
-  "$schema": "https://github.com/Azazeleous/CRYPTIC/blob/main/schemas/hyperlink-mesh-node-manifest-v1.schema.json",
   "schemaVersion": "hyperlink-mesh-node/1",
   "nodeId": "nexus.protocol",
   "nodeType": "repository",
